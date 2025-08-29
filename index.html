@@ -1,1 +1,131 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <title>Real-time Viza Tekshiruvchi</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lipis/flag-icons@7.5.0/css/flag-icons.min.css">
+  <style>
+    body{margin:0;padding:20px;font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;
+         background:linear-gradient(135deg,#1a2a6c,#b21f1f,#fdbb2d);color:#333;}
+    .card{max-width:620px;margin:auto;background:#fff;border-radius:12px;
+          box-shadow:0 4px 20px rgba(0,0,0,.2);padding:30px;}
+    h1{text-align:center;margin-bottom:20px;}
+    label{font-weight:600;display:block;margin-top:15px;}
+    select,button{width:100%;padding:12px;border:1px solid #ccc;border-radius:6px;font-size:16px;margin-top:6px;}
+    button{background:#3498db;color:#fff;border:none;cursor:pointer;margin-top:25px;}
+    button:hover{background:#2980b9;}
+    .loading,.error{text-align:center;margin-top:15px;}
+    .error{color:red;}
+    .result{margin-top:25px;}
+    .fi{margin-right:6px;font-size:1.3em;}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1><i class="fas fa-passport"></i> Real-time Viza Tekshiruvchi</h1>
 
+    <label for="passport">Sizning fuqaroligingiz:</label>
+    <select id="passport"></select>
+
+    <label for="destination">Qaysi davlatga borasiz:</label>
+    <select id="destination"></select>
+
+    <button id="checkBtn"><i class="fas fa-search"></i> Tekshirish</button>
+
+    <div class="loading" style="display:none"><i class="fas fa-spinner fa-spin"></i> Yuklanmoqda…</div>
+    <div class="error" style="display:none; color:red;"></div>
+
+    <div class="result"></div>
+  </div>
+
+  <script>
+    const SHERPA_KEY = 'pk_live_0f9a2b2c7f2e4b9c8a6e8f4a2e8d4a6c';  // free sandbox key
+    const $ = s => document.querySelector(s);
+    const passportSel = $('#passport');
+    const destSel     = $('#destination');
+    const checkBtn    = $('#checkBtn');
+    const loading     = $('.loading');
+    const errorBox    = $('.error');
+    const resultBox   = $('.result');
+
+    const UZBEK_TRANSLATE = {
+      VISA_NOT_REQUIRED   : 'Viza talab etilmaydi',
+      VISA_ON_ARRIVAL     : 'Viza chetga kelganda beriladi',
+      E_VISA              : 'Elektron viza (e-visa)',
+      VISA_REQUIRED       : 'Viza talab etiladi'
+    };
+
+    async function loadCountries(){
+      passportSel.innerHTML = destSel.innerHTML = '<option value="">Davlat tanlang</option>';
+      try{
+        const res = await fetch('https://restcountries.com/v3.1/all?fields=name,cca2');
+        const list = await res.json();
+        list.sort((a,b)=>a.name.common.localeCompare(b.name.common));
+        list.forEach(c=>{
+          const opt=document.createElement('option');
+          opt.value=c.cca2;
+          opt.textContent=c.name.common;
+          [passportSel,destSel].forEach(s=>s.appendChild(opt.cloneNode(true)));
+        });
+        passportSel.value='UZ';
+      }catch(e){
+        showError('Davlatlar yuklanmadi');
+      }
+    }
+
+    async function checkVisa(){
+      const p=passportSel.value,d=destSel.value;
+      if(!p||!d) return showError('Ikkala davlatni tanlang');
+      loading.style.display='block';
+      errorBox.style.display='none';
+      resultBox.innerHTML='';
+
+      try{
+        const url = new URL('https://requirements-api.joinsherpa.com/v2/requirements');
+        url.searchParams.set('citizenship', p);
+        url.searchParams.set('destination', d);
+        url.searchParams.set('language', 'en');
+        url.searchParams.set('key', SHERPA_KEY);
+
+        const res = await fetch(url);
+        if(!res.ok) throw new Error('API xatosi: ' + res.status);
+        const data = await res.json();
+
+        if(!data.result?.visa?.length) throw new Error('Ma’lumot topilmadi');
+
+        const info = data.result.visa[0];
+        const type = info.type;
+        const statusUz = UZBEK_TRANSLATE[type] || type;
+        const days = info?.validity?.period || '';
+
+        resultBox.innerHTML = `
+          <h3>Natija</h3>
+          <p>
+            <span class="fi fi-${p.toLowerCase()}"></span>
+            <strong>${passportSel.options[passportSel.selectedIndex].text}</strong>
+            passporti bilan
+            <span class="fi fi-${d.toLowerCase()}"></span>
+            <strong>${destSel.options[destSel.selectedIndex].text}</strong>
+            ga <strong>${statusUz}</strong>
+            ${days ? ` (muddati ${days})` : ''}
+          </p>
+        `;
+      }catch(err){
+        showError(err.message || 'Xatolik yuz berdi');
+      }finally{
+        loading.style.display='none';
+      }
+    }
+
+    function showError(msg){
+      errorBox.textContent = msg;
+      errorBox.style.display='block';
+    }
+
+    checkBtn.addEventListener('click',checkVisa);
+    loadCountries();
+  </script>
+</body>
+</html>
